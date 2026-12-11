@@ -1,0 +1,58 @@
+# Cek setiap PR ke pesonna/main. Workflow upstream (pull-request-*.yml) hanya jalan
+# untuk branch "preview" dan sengaja tidak diubah supaya merge upstream tidak konflik.
+
+name: "Pesonna: CI"
+
+on:
+  pull_request:
+    branches:
+      - pesonna/main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pesonna-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: web (format, lint, types)
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha }}
+      TURBO_SCM_HEAD: ${{ github.sha }}
+      NODE_OPTIONS: "--max-old-space-size=4096"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # PR upgrade upstream bisa ratusan commit; turbo --affected butuh base-nya.
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - run: corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run check:format check:lint check:types --affected
+
+  api:
+    name: api (ruff)
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version-file: "apps/api/pyproject.toml"
+          python-version: "3.12.12"
+          enable-cache: true
+          cache-dependency-glob: "apps/api/uv.lock"
+      - working-directory: apps/api
+        run: uv sync --locked --only-group dev
+      - working-directory: apps/api
+        run: uv run --no-sync ruff check .

@@ -2,7 +2,8 @@
 #
 # Cara pakai (lihat PESONNA.md):
 #   git tag v1.5.1-pesonna.1 && git push origin v1.5.1-pesonna.1
-# -> keenam image di-build dengan tag yang sama dengan nama tag git.
+# -> keenam image di-build dengan tag yang sama dengan nama tag git,
+#    lalu job deploy menjalankan deploy.sh di VPS (hanya tag rilis vX.Y.Z-pesonna.N).
 #
 # Bisa juga dijalankan manual (Actions > "Pesonna: build images" > Run workflow)
 # setelah branch default repo diubah ke pesonna/main.
@@ -40,6 +41,7 @@ jobs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       image_tag: ${{ steps.matrix.outputs.image_tag }}
       owner: ${{ steps.matrix.outputs.owner }}
+      deploy: ${{ steps.matrix.outputs.deploy }}
     steps:
       - id: matrix
         env:
@@ -79,6 +81,10 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "image_tag=$tag" >> "$GITHUB_OUTPUT"
           echo "owner=${OWNER,,}" >> "$GITHUB_OUTPUT"
+          # Hanya push tag rilis lengkap yang di-deploy; build manual/rc tidak.
+          if [ "$REF_TYPE" = "tag" ] && [ "$components" = "all" ] && [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-pesonna\.[0-9]+$ ]]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
           echo "Build $tag: $(jq -r '[.include[].name] | join(", ")' <<<"$matrix")" >> "$GITHUB_STEP_SUMMARY"
 
   build:
@@ -113,3 +119,30 @@ jobs:
             org.opencontainers.image.licenses=AGPL-3.0
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  deploy:
+    needs: [setup, build]
+    if: needs.setup.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    # Tambah "Required reviewers" di Settings > Environments > production kalau deploy perlu disetujui.
+    environment:
+      name: production
+      url: https://plane.pesonna.co.id
+    concurrency:
+      group: pesonna-deploy
+      cancel-in-progress: false
+    timeout-minutes: 20
+    steps:
+      - name: Deploy ke VPS
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TARGET: ${{ secrets.DEPLOY_SSH_TARGET }}
+          TAG: ${{ needs.setup.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # Kunci ini di VPS hanya bisa menjalankan deploy.sh; argumen = tag.
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "$TARGET" "$TAG"
