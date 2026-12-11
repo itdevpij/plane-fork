@@ -8,9 +8,9 @@ Produksi: https://plane.pesonna.co.id (VPS, `/home/developer/apps/intools/plane/
 | Ref | Isi |
 |---|---|
 | `pesonna/main` | Branch kerja kita: tag upstream yang sedang dipakai + perubahan kita. Semua fitur di-merge ke sini. |
-| `preview` | Salinan branch default upstream. Jangan dipakai untuk kerja. |
-| `v1.3.1` | Tag upstream yang jadi dasar `pesonna/main` saat ini. |
-| `v1.3.1-pesonna.N` | Rilis kita. Push tag ini = build image. |
+| `preview` | Salinan branch default upstream. Jangan dipakai untuk kerja. Jangan klik "Sync fork": workflow upstream (Build Branch, CodeQL) akan jalan dan gagal karena tidak ada secret Docker Hub. |
+| `v1.5.1` | Tag upstream yang jadi dasar `pesonna/main` saat ini (sebelumnya `v1.3.1`). |
+| `v1.5.1-pesonna.N` | Rilis kita. Push tag ini = build image. |
 
 Fitur baru: buat branch dari `pesonna/main` (mis. `feat/nama-fitur`), PR ke `pesonna/main`.
 
@@ -18,8 +18,8 @@ Fitur baru: buat branch dari `pesonna/main` (mis. `feat/nama-fitur`), PR ke `pes
 
 ```bash
 git switch pesonna/main && git pull
-git tag v1.3.1-pesonna.1
-git push origin v1.3.1-pesonna.1
+git tag v1.5.1-pesonna.1
+git push origin v1.5.1-pesonna.1
 ```
 
 GitHub Actions (`.github/workflows/pesonna-build-images.yml`) mem-build 6 image ke
@@ -33,7 +33,7 @@ Di `/home/developer/apps/intools/plane/plane-app` (user `developer`):
 1. Backup DB:
    `docker exec plane-app-plane-db-1 sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > archive/$(date +%s).plane.dump`
 2. Ubah di **`plane.env` dan `.env`** (isinya harus sama):
-   `PLANE_IMAGE_PREFIX=ghcr.io/itdevpij` dan `APP_RELEASE=v1.3.1-pesonna.N`
+   `PLANE_IMAGE_PREFIX=ghcr.io/itdevpij` dan `APP_RELEASE=v1.5.1-pesonna.N`
 3. `docker compose --env-file plane.env pull && docker compose --env-file plane.env up -d`
 4. Cek https://plane.pesonna.co.id dan `docker compose --env-file plane.env logs -f migrator api`.
 
@@ -62,9 +62,12 @@ Tidak ada environment staging Plane di VPS: Plane termasuk intools, satu environ
 ```bash
 git fetch upstream tag vX.Y.Z --no-tags
 git switch -c upgrade/vX.Y.Z pesonna/main
-git rebase --onto vX.Y.Z v1.3.1      # pindahkan commit kita ke atas versi baru
+git merge --no-ff vX.Y.Z             # merge, bukan rebase: pesonna/main dipakai bersama
 # selesaikan konflik, tes lokal, lalu PR ke pesonna/main
 ```
+
+Sebelum merge, bandingkan file deploy upstream dan terapkan perubahannya ke `plane-app/` di VPS:
+`git diff vLAMA vX.Y.Z -- deployments/cli/community/docker-compose.yml deployments/cli/community/variables.env`
 
 Setelah di-merge: perbarui tabel di atas, lalu rilis `vX.Y.Z-pesonna.1`.
 Baca catatan rilis upstream untuk setiap versi yang dilewati (perubahan env/compose).
