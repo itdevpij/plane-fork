@@ -141,6 +141,41 @@ Sebelum merge, bandingkan file deploy upstream dan terapkan perubahannya ke `pla
 Setelah di-merge: perbarui tabel di atas, lalu rilis `vX.Y.Z-pesonna.0`.
 Baca catatan rilis upstream untuk setiap versi yang dilewati (perubahan env/compose).
 
+## Akses Plane dari AI agent (MCP)
+
+Pakai MCP server resmi [`plane-mcp-server`](https://github.com/makeplane/plane-mcp-server) (stdio).
+Agent bertindak sebagai akun pemilik token: semua task/komentar tercatat atas nama orang itu.
+
+1. Buat token di https://plane.pesonna.co.id/settings/profile/api-tokens/ (token pribadi, jangan dibagi).
+2. Tambahkan ke config MCP agent (Claude Code, Cursor, Codex, dll.):
+
+```json
+{
+  "mcpServers": {
+    "plane": {
+      "command": "uvx",
+      "args": ["--from", "plane-mcp-server==0.3.7", "python", "-I", "<repo>/tools/pesonna/plane_mcp_pesonna.py"],
+      "env": {
+        "PLANE_BASE_URL": "https://plane.pesonna.co.id",
+        "PLANE_WORKSPACE_SLUG": "it-pesonna-indonesia-jaya",
+        "PLANE_API_KEY": "<token>"
+      }
+    }
+  }
+}
+```
+
+- `tools/pesonna/plane_mcp_pesonna.py` = MCP resmi + tool `image_upload`: unggah gambar (file lokal atau URL)
+  dan dapatkan tag `<image-component>` untuk `description_html` / `comment_html`. MCP resmi saja tidak bisa
+  menaruh gambar di deskripsi/komentar. Tanpa gambar, `"args": ["plane-mcp-server==0.3.7", "stdio"]` juga cukup.
+- Butuh `uv` (https://docs.astral.sh/uv/). Versi dipin: versi baru bisa memakai API yang belum ada di basis Plane kita; naikkan setelah dites.
+- Di macOS lebih aman simpan token di Keychain (`security add-generic-password -U -s plane-mcp -a "$USER" -w`)
+  dan jalankan lewat skrip yang mengisi `PLANE_API_KEY="$(security find-generic-password -s plane-mcp -a "$USER" -w)"`
+  lalu `exec` perintah `uvx` di atas, supaya token tidak tertulis di file config.
+- Sudah dites di v1.5.1-pesonna.0: baca project, buat task, buat sub-task (`parent`), assign, edit, filter PQL, hapus,
+  gambar di deskripsi dan komentar.
+  Tool khusus Plane berbayar (customer, release, initiative, dll.) tidak jalan di versi kita.
+
 ## Lisensi
 
 Plane berlisensi AGPL-3.0. Versi yang dimodifikasi dan dipakai lewat jaringan wajib menyediakan
