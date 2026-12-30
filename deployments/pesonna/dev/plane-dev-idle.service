@@ -1,0 +1,8 @@
+[Unit]
+Description=Stop Plane dev stack after idle period
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/developer/apps/intools/plane/plane-dev
+ExecStart=/home/developer/apps/intools/plane/plane-dev/idle-stop.sh
