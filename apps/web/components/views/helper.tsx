@@ -5,6 +5,7 @@
  */
 
 import { EIssueLayoutTypes } from "@plane/types";
+import { WorkspaceIssuesKanBanLayout } from "@/components/issues/issue-layouts/kanban/roots/workspace-root";
 import { WorkspaceSpreadsheetRoot } from "@/components/issues/issue-layouts/spreadsheet/roots/workspace-root";
 
 export type TWorkspaceLayoutProps = {
@@ -36,6 +37,9 @@ export function WorkspaceActiveLayout(props: TWorkspaceLayoutProps) {
     issuesLoading,
   } = props;
   switch (activeLayout) {
+    // PESONNA: workspace views can render Kanban as well as Spreadsheet
+    case EIssueLayoutTypes.KANBAN:
+      return <WorkspaceIssuesKanBanLayout />;
     case EIssueLayoutTypes.SPREADSHEET:
       return (
         <WorkspaceSpreadsheetRoot

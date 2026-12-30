@@ -333,14 +333,17 @@ const getAssigneeColumns = ({ isWorkspaceLevel, projectId }: TGetColumns): IGrou
   return assigneeColumns;
 };
 
-const getCreatedByColumns = (): IGroupByColumn[] | undefined => {
+const getCreatedByColumns = ({ isWorkspaceLevel }: TGetColumns): IGroupByColumn[] | undefined => {
   const {
     project: { projectMemberIds },
+    workspace: { workspaceMemberIds },
     getUserDetails,
   } = store.memberRoot;
-  if (!projectMemberIds) return;
-  // Map project member ids to group by created by columns
-  return projectMemberIds.map((memberId) => {
+  // PESONNA: workspace-level Kanban groups by created_by across projects
+  const memberIds = isWorkspaceLevel ? workspaceMemberIds : projectMemberIds;
+  if (!memberIds) return;
+  // Map member ids to group by created by columns
+  return memberIds.map((memberId) => {
     const member = getUserDetails(memberId);
     return {
       id: memberId,

@@ -57,8 +57,9 @@ export interface IWorkspaceIssues extends IBaseIssuesStore {
 
 export class WorkspaceIssues extends BaseIssuesStore implements IWorkspaceIssues {
   viewFlags = {
-    enableQuickAdd: true,
-    enableIssueCreation: true,
+    // PESONNA: workspace views span projects, so Kanban quick-add stays off
+    enableQuickAdd: false,
+    enableIssueCreation: false,
     enableInlineEditing: true,
   };
   // service
