@@ -139,7 +139,12 @@ export const WorkspaceViewForm = observer(function WorkspaceViewForm(props: Prop
                   render={({ field: { onChange: onDisplayPropertiesChange, value: displayProperties } }) => (
                     <FiltersDropdown title={t("common.display")}>
                       <DisplayFiltersSelection
-                        layoutDisplayFiltersOptions={ISSUE_DISPLAY_FILTERS_BY_PAGE.my_issues.layoutOptions.spreadsheet}
+                        // PESONNA: show Kanban display options when the view layout is Kanban
+                        layoutDisplayFiltersOptions={
+                          ISSUE_DISPLAY_FILTERS_BY_PAGE.my_issues.layoutOptions[
+                            displayFilters?.layout ?? EIssueLayoutTypes.SPREADSHEET
+                          ]
+                        }
                         displayFilters={displayFilters ?? {}}
                         handleDisplayFiltersUpdate={(updatedDisplayFilter: Partial<IIssueDisplayFilterOptions>) => {
                           onDisplayFiltersChange({

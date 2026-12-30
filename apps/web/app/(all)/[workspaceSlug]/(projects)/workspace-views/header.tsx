@@ -23,7 +23,7 @@ import { Header } from "@plane/blocks/layout";
 // components
 import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { SwitcherLabel } from "@/components/common/switcher-label";
-import { DisplayFiltersSelection, FiltersDropdown } from "@/components/issues/issue-layouts/filters";
+import { DisplayFiltersSelection, FiltersDropdown, LayoutSelection } from "@/components/issues/issue-layouts/filters";
 import { WorkItemFiltersToggle } from "@/components/work-item-filters/filters-toggle";
 import { DefaultWorkspaceViewQuickActions } from "@/components/workspace/views/default-view-quick-action";
 import { CreateUpdateWorkspaceViewModal } from "@/components/workspace/views/modal";
@@ -65,6 +65,14 @@ export const GlobalIssuesHeader = observer(function GlobalIssuesHeader() {
       );
     },
     [workspaceSlug, updateFilters, globalViewId]
+  );
+
+  // PESONNA: persist layout the same way as other workspace-view display filters
+  const handleLayoutChange = useCallback(
+    (layout: EIssueLayoutTypes) => {
+      handleDisplayFilters({ layout });
+    },
+    [handleDisplayFilters]
   );
 
   const handleDisplayProperties = useCallback(
@@ -149,6 +157,14 @@ export const GlobalIssuesHeader = observer(function GlobalIssuesHeader() {
         </Header.LeftItem>
 
         <Header.RightItem className="items-center">
+          {/* PESONNA: Spreadsheet / Kanban switcher for workspace views */}
+          {!isLocked && (
+            <LayoutSelection
+              layouts={[EIssueLayoutTypes.SPREADSHEET, EIssueLayoutTypes.KANBAN]}
+              onChange={(layout) => handleLayoutChange(layout)}
+              selectedLayout={activeLayout ?? EIssueLayoutTypes.SPREADSHEET}
+            />
+          )}
           {globalViewId && <WorkItemFiltersToggle entityType={EIssuesStoreType.GLOBAL} entityId={globalViewId} />}
           {!isLocked && (
             <FiltersDropdown title={t("common.display")} placement="bottom-end">
