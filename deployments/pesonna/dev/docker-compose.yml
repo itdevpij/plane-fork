@@ -1,0 +1,228 @@
+# Stack Plane dev yang ramping. Project compose: plane-dev.
+# Tidak memakai volume, network internal, atau secret produksi.
+# Tidak menjalankan space, admin, live, atau proxy Caddy Plane.
+# HTTPS ditangani Traefik di host. URL ini publik; sign-up dimatikan lewat ENABLE_SIGNUP=0.
+
+name: plane-dev
+
+x-backend-image: &backend-image
+  image: ${PLANE_IMAGE_PREFIX:-ghcr.io/itdevpij}/plane-backend:${APP_RELEASE}
+
+x-app-env: &app-env
+  DEBUG: ${DEBUG:-0}
+  WEB_URL: ${WEB_URL}
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+  SECRET_KEY: ${SECRET_KEY}
+  GUNICORN_WORKERS: ${GUNICORN_WORKERS:-1}
+  USE_MINIO: ${USE_MINIO:-1}
+  ENABLE_SIGNUP: ${ENABLE_SIGNUP:-0}
+  ENABLE_EMAIL_PASSWORD: ${ENABLE_EMAIL_PASSWORD:-1}
+  ENABLE_MAGIC_LINK_LOGIN: ${ENABLE_MAGIC_LINK_LOGIN:-0}
+  DISABLE_WORKSPACE_CREATION: ${DISABLE_WORKSPACE_CREATION:-1}
+  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@plane-dev-db:5432/${POSTGRES_DB}
+  REDIS_URL: redis://plane-dev-redis:6379/
+  AMQP_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@plane-dev-mq:5672/${RABBITMQ_VHOST}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+  AWS_S3_ENDPOINT_URL: http://plane-dev-minio:9000
+  AWS_S3_BUCKET_NAME: ${AWS_S3_BUCKET_NAME:-uploads}
+  FILE_SIZE_LIMIT: ${FILE_SIZE_LIMIT:-5242880}
+  MINIO_ENDPOINT_SSL: "0"
+  PGHOST: plane-dev-db
+  PGDATABASE: ${POSTGRES_DB}
+  POSTGRES_USER: ${POSTGRES_USER}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_PORT: "5432"
+  REDIS_HOST: plane-dev-redis
+  REDIS_PORT: "6379"
+  RABBITMQ_HOST: plane-dev-mq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USER: ${RABBITMQ_USER}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+  RABBITMQ_VHOST: ${RABBITMQ_VHOST}
+
+x-traefik-https: &traefik-https
+  traefik.enable: "true"
+  traefik.docker.network: ${TRAEFIK_NETWORK:-traefik}
+
+services:
+  web:
+    image: ${PLANE_IMAGE_PREFIX:-ghcr.io/itdevpij}/plane-frontend:${APP_RELEASE}
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.25"
+    depends_on:
+      - api
+    networks:
+      - plane_dev
+      - traefik
+    labels:
+      <<: *traefik-https
+      traefik.http.routers.plane-dev-http.rule: Host(`${DEV_DOMAIN}`)
+      traefik.http.routers.plane-dev-http.entrypoints: web
+      traefik.http.routers.plane-dev-http.middlewares: plane-dev-https-redirect
+      traefik.http.middlewares.plane-dev-https-redirect.redirectscheme.scheme: https
+      traefik.http.middlewares.plane-dev-https-redirect.redirectscheme.permanent: "true"
+      traefik.http.routers.plane-dev-web.rule: Host(`${DEV_DOMAIN}`)
+      traefik.http.routers.plane-dev-web.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.plane-dev-web.tls: "true"
+      traefik.http.routers.plane-dev-web.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.routers.plane-dev-web.priority: "1"
+      traefik.http.services.plane-dev-web.loadbalancer.server.port: "3000"
+
+  api:
+    <<: *backend-image
+    command: ./bin/docker-entrypoint-api.sh
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "0.50"
+    environment:
+      <<: *app-env
+    volumes:
+      - ./seed_dev.py:/seed_dev.py:ro
+    depends_on:
+      plane-dev-db:
+        condition: service_healthy
+      plane-dev-redis:
+        condition: service_started
+      plane-dev-mq:
+        condition: service_started
+    networks:
+      - plane_dev
+      - traefik
+    labels:
+      <<: *traefik-https
+      traefik.http.routers.plane-dev-api.rule: Host(`${DEV_DOMAIN}`) && (PathPrefix(`/api`) || PathPrefix(`/auth`) || PathPrefix(`/static`))
+      traefik.http.routers.plane-dev-api.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.plane-dev-api.tls: "true"
+      traefik.http.routers.plane-dev-api.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.routers.plane-dev-api.priority: "20"
+      traefik.http.services.plane-dev-api.loadbalancer.server.port: "8000"
+
+  worker:
+    <<: *backend-image
+    command: ./bin/docker-entrypoint-worker.sh
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "0.50"
+    environment:
+      <<: *app-env
+    depends_on:
+      - api
+    networks:
+      - plane_dev
+
+  beat-worker:
+    <<: *backend-image
+    command: ./bin/docker-entrypoint-beat.sh
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.25"
+    profiles:
+      - beat
+    environment:
+      <<: *app-env
+    depends_on:
+      - api
+    networks:
+      - plane_dev
+
+  migrator:
+    <<: *backend-image
+    command: ./bin/docker-entrypoint-migrator.sh
+    restart: "no"
+    mem_limit: 512m
+    cpus: "0.50"
+    environment:
+      <<: *app-env
+    depends_on:
+      plane-dev-db:
+        condition: service_healthy
+    networks:
+      - plane_dev
+
+  plane-dev-db:
+    image: postgres:15.7-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.50"
+    command: postgres -c max_connections=50 -c shared_buffers=64MB
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PGDATA: ${PGDATA:-/var/lib/postgresql/data}
+    volumes:
+      - plane_dev_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - plane_dev
+
+  plane-dev-redis:
+    image: valkey/valkey:7.2.11-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: "0.15"
+    volumes:
+      - plane_dev_redisdata:/data
+    networks:
+      - plane_dev
+
+  plane-dev-mq:
+    image: rabbitmq:3.13.6-alpine
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: "0.35"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST}
+    volumes:
+      - plane_dev_rabbitmq:/var/lib/rabbitmq
+    networks:
+      - plane_dev
+
+  plane-dev-minio:
+    image: docker.io/pgsty/silo:RELEASE.2026-09-16T00-00-00Z
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.25"
+    command: server /export --console-address ":9090"
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY}
+    volumes:
+      - plane_dev_uploads:/export
+    networks:
+      - plane_dev
+      - traefik
+    labels:
+      <<: *traefik-https
+      traefik.http.routers.plane-dev-uploads.rule: Host(`${DEV_DOMAIN}`) && (PathPrefix(`/uploads`) || Path(`${AWS_S3_BUCKET_NAME:-uploads}`))
+      traefik.http.routers.plane-dev-uploads.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.plane-dev-uploads.tls: "true"
+      traefik.http.routers.plane-dev-uploads.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.routers.plane-dev-uploads.priority: "20"
+      traefik.http.services.plane-dev-uploads.loadbalancer.server.port: "9000"
+
+networks:
+  plane_dev:
+    name: plane-dev
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}
+
+volumes:
+  plane_dev_pgdata:
+    name: plane_dev_pgdata
+  plane_dev_redisdata:
+    name: plane_dev_redisdata
+  plane_dev_uploads:
+    name: plane_dev_uploads
+  plane_dev_rabbitmq:
+    name: plane_dev_rabbitmq
